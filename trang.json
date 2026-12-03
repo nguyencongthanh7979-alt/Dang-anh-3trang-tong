@@ -1,3 +1,24 @@
 [
- {"id": "103786625916131", "name": "TP BIKER - Quy Nhơn", "bat": true, "phong_cach": ""}
+
+ {
+  "id": "103786625916131",
+  "name": "TP BIKER - Quy Nhơn",
+  "bat": true,
+  "phong_cach": "",
+  
+ },
+ {
+  "id": "102173922294040",
+  "name": "TP BIKER - Xe cho tương lai",
+  "bat": true,
+  "phong_cach": "",
+  
+ },
+ {
+  "id": "140038273005768",
+  "name": "TP BIKER - An Khê",
+  "bat": true,
+  "phong_cach": "",
+  
+ }
 ]
