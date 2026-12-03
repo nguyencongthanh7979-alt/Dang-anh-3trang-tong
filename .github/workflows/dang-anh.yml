@@ -56,6 +56,14 @@ jobs:
             ~/.rembg
             ~/.cache/tp_biker
           key: rembg-u2net-depth
+      - name: Tai mo hinh do do sau (xoa phong)
+        run: |
+          mkdir -p ~/.cache/tp_biker
+          f=~/.cache/tp_biker/depth_anything_v2_vits.onnx
+          if [ ! -s "$f" ] || [ "$(stat -c%s "$f")" -lt 50000000 ]; then
+            curl -L --fail --retry 5 --retry-delay 5 -o "$f" https://github.com/fabio-sim/Depth-Anything-ONNX/releases/download/v2.0.0/depth_anything_v2_vits.onnx || echo "Khong tai duoc mo hinh do sau"
+          fi
+          ls -la ~/.cache/tp_biker
       - name: Khoi phuc ban xem truoc da luu
         uses: actions/cache@v4
         with:
