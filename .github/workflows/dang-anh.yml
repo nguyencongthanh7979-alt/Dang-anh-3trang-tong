@@ -1,0 +1,63 @@
+name: Dang anh len Fanpage
+
+on:
+  schedule:
+    - cron: "0 13 * * *"           # 20:00 giờ Việt Nam mỗi ngày (cron tính theo giờ UTC, VN = UTC+7)
+  workflow_dispatch:               # bấm chạy tay trong tab Actions
+    inputs:
+      che_do:
+        description: "thu = chỉ gửi bản XEM TRƯỚC vào Telegram | dang = ĐĂNG THẬT đúng bản đã xem"
+        type: choice
+        options: [thu, dang]
+        default: thu
+      lam_lai:
+        description: "Tick nếu muốn làm lại bản mới (bỏ bản đã xem trước)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: dang-anh
+  cancel-in-progress: false
+
+jobs:
+  chay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      FB_PAGE_TOKENS: ${{ secrets.FB_PAGE_TOKENS }}
+      NGUOI_DUOC_GUI: ${{ vars.NGUOI_DUOC_GUI || '' }}
+      GIO_DANG: ${{ vars.GIO_DANG || '09:00,12:00,19:30' }}
+      LECH_TRANG_PHUT: ${{ vars.LECH_TRANG_PHUT || '7' }}
+      CHE_DO: ${{ inputs.che_do || vars.CHE_DO || 'thu' }}
+      LAM_LAI: ${{ inputs.lam_lai || 'false' }}
+      LAM_MO_HAU_CANH: ${{ vars.LAM_MO_HAU_CANH || '0.5' }}
+      LAM_DEP_DA: ${{ vars.LAM_DEP_DA || '0.6' }}
+      LIEN_HE: ${{ vars.LIEN_HE || '' }}
+      CHE_DO_ANH: ${{ vars.CHE_DO_ANH || 'ngay' }}
+      GOP_ANH: ${{ vars.GOP_ANH || '1' }}
+      KIEU_BAI: ${{ vars.KIEU_BAI || 'cam_on' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cai thu vien
+        run: pip install -q --retries 5 -r requirements.txt
+      - name: Luu san mo hinh tach nen anh
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.u2net
+            ~/.rembg
+          key: rembg-u2net
+      - name: Khoi phuc ban xem truoc da luu
+        uses: actions/cache@v4
+        with:
+          path: quyetdinh_anh
+          key: qa-${{ github.run_id }}
+          restore-keys: qa-
+      - name: Doc anh moi va len lich dang
+        run: python dang_anh.py
