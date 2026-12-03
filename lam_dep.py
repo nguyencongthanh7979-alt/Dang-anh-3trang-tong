@@ -7,6 +7,8 @@ import os
 import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
+VERSION = "v7 (đo độ sâu + xóa phông DSLR + hoàn thiện)"
+GHI = set()                                                          # các bước bị lỗi/bỏ qua trong lần chỉnh này
 CANH_MAX = 2400
 DO_MIN_DA = float(os.environ.get("LAM_DEP_DA", "0.6"))               # 0 = không làm mịn da
 DO_MO_NEN = float(os.environ.get("LAM_MO_HAU_CANH", "0.3"))         # 0 = không làm mờ; 0.3 = nhẹ, 0.5 = vừa, 1 = mờ nhiều
@@ -26,6 +28,7 @@ def tach_chu_the(arr_u8):
         m = np.asarray(remove(Image.fromarray(arr_u8), session=LUC["s"], only_mask=True), np.float32) / 255.0
     except Exception as e:
         print("Không tách được chủ thể:", str(e)[:100], flush=True)
+        GHI.add("không tách được người/xe: " + str(e)[:80])
         return None
     ty = float((m > 0.5).mean())
     if ty < 0.03 or ty > 0.92:
@@ -125,6 +128,7 @@ def do_do_sau(arr_u8):
         return np.clip((d - lo) / max(hi - lo, 1e-6), 0, 1).astype(np.float32)
     except Exception as e:
         print("Không đo được độ sâu:", str(e)[:100], flush=True)
+        GHI.add("không đo được độ sâu (dùng cách mờ đơn giản): " + str(e)[:80])
         return None
 
 

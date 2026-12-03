@@ -119,6 +119,7 @@ def viet_caption_anh(anh_bytes, ghi_chu, pages):
         content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                    "data": base64.b64encode(buf.getvalue()).decode()}})
     ds = "\n".join(f"{i + 1}. Trang \"{p['name']}\" – phong cách: {p.get('phong_cach') or 'thân thiện, tự nhiên, gần gũi'}"
+                   + (f" – hashtag riêng của trang (nên dùng): {p['hashtag']}" if p.get('hashtag') else "")
                    for i, p in enumerate(pages))
     if KIEU_BAI == "cam_on":
         yeu_cau = (
@@ -127,10 +128,13 @@ def viet_caption_anh(anh_bytes, ghi_chu, pages):
             f"Danh sách trang:\n{ds}\n\n"
             f"ĐÂY LÀ BÀI CẢM ƠN KHÁCH HÀNG. Viết như CHÍNH CHỦ CỬA HÀNG tự gõ điện thoại, giọng bình dân, giản dị, gần gũi, nói chuyện bình thường như người miền Trung đang nhắn tin cho khách quen. "
             f"Xưng 'em', gọi khách là 'anh chị' hoặc 'quý khách' (chọn cách nào tự nhiên theo ảnh, không biết giới tính thì dùng 'anh chị'). "
-            f"RẤT NGẮN: 2–3 câu, tổng dưới 200 ký tự, tối đa 1–2 emoji, KHÔNG xuống dòng nhiều. "
+            f"RẤT NGẮN: 2–3 câu, phần lời dưới 200 ký tự (không tính hashtag), tối đa 1–2 emoji, KHÔNG xuống dòng nhiều. "
             f"Ý chính: (1) cảm ơn khách đã tin tưởng chọn xe ở {dv.THUONG_HIEU} (nói đơn giản, thật lòng); "
             f"(2) nhờ giới thiệu: ai có người thân, bạn bè cần mua xe chính hãng thì nhắn giới thiệu cho em {dv.THUONG_HIEU} nhé. "
-            f"Cuối cùng 1 hashtag duy nhất: #{dv.THUONG_HIEU.replace(' ', '')}.\n"
+            f"Cuối bài là dòng hashtag gồm 3–4 hashtag, viết liền không dấu: luôn có #{dv.THUONG_HIEU.replace(' ', '')}; "
+            f"1 hashtag theo tên trang/địa phương của trang đó (ví dụ trang Quy Nhơn: #XeDienQuyNhon, trang An Khê: #XeDienAnKhe; nếu trang có hashtag riêng ở danh sách thì dùng); "
+            f"1–2 hashtag theo nội dung ảnh, chỉ những gì NHÌN THẤY chắc chắn (ví dụ #XeDien, #VinFast nếu thấy logo/kiểu xe VinFast, #BanGiaoXe nếu có bảng 'Lễ bàn giao xe'). "
+            f"Mỗi trang chọn bộ hashtag hơi khác nhau, không lặp y hệt, không dùng hashtag chung chung vô nghĩa (#love, #like, #follow).\n"
             f"TUYỆT ĐỐI TRÁNH văn mẫu quảng cáo: không dùng các từ 'tri ân', 'đồng hành', 'trân trọng', 'vô cùng', 'hân hạnh', 'uy tín chất lượng', không câu cảm thán dài, "
             f"không liệt kê, không gạch đầu dòng, không viết hoa lung tung. Đọc lên phải giống người thật nói, không giống AI hay quảng cáo.\n"
             f"QUY TẮC: mỗi trang diễn đạt khác nhau (câu mở khác, cách nhờ giới thiệu khác) nhưng đều đủ 2 ý. "
@@ -283,20 +287,28 @@ def chon_anh_dep(file_ids, toi_da=None):
 
 
 def chuan_bi_anh(file_ids):
-    """Tải ảnh từ Telegram và chỉnh đẹp (cân sáng, tăng nét, làm da khách mịn sáng tự nhiên). Lỗi chỉnh ảnh thì dùng ảnh gốc."""
+    """Tải ảnh từ Telegram và chỉnh đẹp. Nếu không chỉnh được thì BÁO LỖI (không lặng lẽ đăng ảnh gốc)."""
+    try:
+        import lam_dep
+    except Exception as e:
+        raise RuntimeError(f"Không có file lam_dep.py hoặc thiếu thư viện chỉnh ảnh ({str(e)[:150]}). Hãy tải lam_dep.py và requirements.txt mới lên repo.")
+    lam_dep.GHI.clear()
     ket_qua, tong_mat = [], 0
-    for f in file_ids:
-        goc = tai_anh(f)
+    for i, f in enumerate(file_ids, 1):
         try:
-            import lam_dep
-            b, so_mat = lam_dep.lam_dep(goc)
-            tong_mat += so_mat
-            ket_qua.append(b)
+            b, so_mat = lam_dep.lam_dep(tai_anh(f))
         except Exception as e:
-            log("Không chỉnh được ảnh, dùng ảnh gốc:", str(e)[:120])
-            ket_qua.append(goc)
-    log(f"Đã chỉnh {len(ket_qua)} ảnh, làm đẹp {tong_mat} khuôn mặt")
+            raise RuntimeError(f"Chỉnh ảnh số {i} bị lỗi: {str(e)[:200]}")
+        tong_mat += so_mat
+        ket_qua.append(b)
+    global BAO_CAO_ANH
+    BAO_CAO_ANH = (f"🛠️ Chỉnh ảnh bản {lam_dep.VERSION}: đã chỉnh {len(ket_qua)} ảnh, {tong_mat} khuôn mặt"
+                   + (("\n⚠️ Có bước bị bỏ qua: " + "; ".join(sorted(lam_dep.GHI))) if lam_dep.GHI else " – đủ các bước."))
+    log(BAO_CAO_ANH.replace("\n", " | "))
     return ket_qua
+
+
+BAO_CAO_ANH = ""
 
 
 def tg_album(anh_bytes, caption):
@@ -401,6 +413,7 @@ def main():
         caps = bai["caps"]
 
         if CHE_DO != "dang":                                       # ---- XEM TRƯỚC: chưa đăng gì ----
+            noi(BAO_CAO_ANH)
             tg_album(data, f"👀 XEM TRƯỚC – {len(anh)} ảnh đã chỉnh (CHƯA ĐĂNG)" + (f"\nGhi chú: {ghi[:200]}" if ghi else ""))
             thu_tu = list(range(1, len(anh) + 1))
             noi("\n\n".join(f"📄 {p['name']} – thứ tự ảnh: {', '.join(map(str, xep_anh(thu_tu, i)))}\n{c}"
