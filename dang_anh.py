@@ -75,7 +75,7 @@ def doc_tin_nhan(now):
         offset = u["update_id"] + 1
         chat = str((m.get("chat") or {}).get("id", ""))
         txt = (m.get("text") or "").strip()
-        if txt.startswith("/id"):
+        if txt.startswith("/id") and not CHAT:                      # chỉ lúc cài đặt; đã có TELEGRAM_CHAT_ID thì bỏ qua để khỏi trả lời lặp
             log(f"Trả lời lệnh /id cho nhóm {chat}")
             noi(f"Chat ID: {chat}\nUser ID của bạn: {(m.get('from') or {}).get('id')}", chat)
             continue
