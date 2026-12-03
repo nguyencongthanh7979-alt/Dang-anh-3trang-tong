@@ -22,9 +22,16 @@ import requests
 
 import chung as dv
 from chung import log
+from pathlib import Path
 
 TG = os.environ.get("TG_API", "https://api.telegram.org")
 GRAPH = os.environ.get("GRAPH_API", dv.GRAPH)
+CHE_DO_ANH = os.environ.get("CHE_DO_ANH", "ngay")                  # ngay: đăng liền khi chạy (lúc 20h) | hen: hẹn giờ theo GIO_DANG
+GOP_ANH = os.environ.get("GOP_ANH", "1") == "1"                    # gộp tất cả ảnh nhận được thành 1 bài (tối đa 10 ảnh)
+KIEU_BAI = os.environ.get("KIEU_BAI", "cam_on")                    # cam_on: cảm ơn khách + nhờ giới thiệu | gioi_thieu: giới thiệu sản phẩm
+CHE_DO = os.environ.get("CHE_DO", "thu")                           # thu: chỉ chuẩn bị + gửi bản xem trước vào Telegram | dang: đăng thật
+LAM_LAI = os.environ.get("LAM_LAI", "").lower() == "true"          # true: bỏ bản đã xem trước, làm lại bản mới
+KE_HOACH = Path(os.environ.get("KE_HOACH_DIR", "quyetdinh_anh")) / "ke_hoach.json"
 GIO_DANG = os.environ.get("GIO_DANG", "09:00,12:00,19:30")        # các khung giờ đăng mỗi ngày (giờ Việt Nam)
 LECH_TRANG_PHUT = int(os.environ.get("LECH_TRANG_PHUT", "7"))      # trang sau đăng lệch trang trước ngần này phút
 CHO_ALBUM_GIAY = int(os.environ.get("CHO_ALBUM_GIAY", "90"))       # đợi đủ album mới xử lý
@@ -103,15 +110,29 @@ def viet_caption_anh(anh_bytes, ghi_chu, pages):
                                                    "data": base64.b64encode(buf.getvalue()).decode()}})
     ds = "\n".join(f"{i + 1}. Trang \"{p['name']}\" – phong cách: {p.get('phong_cach') or 'thân thiện, tự nhiên, gần gũi'}"
                    for i, p in enumerate(pages))
-    content.append({"type": "text", "text": (
-        f"Viết caption đăng kèm {len(anh_bytes)} ảnh của {dv.THUONG_HIEU}, mỗi trang một caption riêng.\n"
-        f"Ghi chú của chủ cửa hàng (nguồn thông tin DUY NHẤT về giá, khuyến mãi, liên hệ): {ghi_chu or '(không có)'}\n\n"
-        f"Danh sách trang:\n{ds}\n\n"
-        f"CẤU TRÚC (tiếng Việt, tự nhiên, vài emoji): 1) dòng đầu ≤125 ký tự gây chú ý, có từ khóa chính (loại xe/sản phẩm thấy trong ảnh); "
-        f"2) 2–3 câu mô tả điều NHÌN THẤY trong ảnh và điều có trong ghi chú; 3) một câu hỏi mở mời người xem nêu ý kiến "
-        f"(khác nhau giữa các trang), không xin like/chia sẻ/gắn thẻ, không hứa quà; 4) 3–5 hashtag.\n"
-        f"QUY TẮC: mỗi caption khác hẳn về câu mở và cách diễn đạt. KHÔNG bịa giá, khuyến mãi, thông số, số điện thoại, địa chỉ nếu ghi chú "
-        f"không có; không công kích hãng khác. 'binh_luan_dau' để chuỗi rỗng.")})
+    if KIEU_BAI == "cam_on":
+        yeu_cau = (
+            f"Viết caption đăng kèm {len(anh_bytes)} ảnh của {dv.THUONG_HIEU}, mỗi trang một caption riêng.\n"
+            f"Ghi chú của chủ cửa hàng (nếu có): {ghi_chu or '(không có)'}\n\n"
+            f"Danh sách trang:\n{ds}\n\n"
+            f"ĐÂY LÀ BÀI CẢM ƠN KHÁCH HÀNG. Giọng THÂN MẬT, ấm áp, chân thành như người nhà, xưng 'em', gọi 'quý khách'. NGẮN GỌN: tối đa 4 dòng ngắn, "
+            f"tổng dưới 350 ký tự, vài emoji. Nội dung theo thứ tự: (1) lời cảm ơn quý khách đã tin tưởng, chọn và đồng hành cùng {dv.THUONG_HIEU}; "
+            f"(2) lời kêu gọi: quý khách có người thân, bạn bè đang cần mua xe chính hãng thì giới thiệu giúp em {dv.THUONG_HIEU} nhé; "
+            f"(3) 2–3 hashtag gồm #{dv.THUONG_HIEU.replace(' ', '')}.\n"
+            f"QUY TẮC: mỗi trang diễn đạt khác hẳn nhau (câu mở và cách cảm ơn khác nhau, nhưng đủ 2 ý cảm ơn và nhờ giới thiệu). "
+            f"KHÔNG bịa tên khách, tên xe, giá, khuyến mãi, số điện thoại hay địa chỉ nếu ghi chú không có. Không hứa quà hay giảm giá để đổi lấy giới thiệu. "
+            f"Chỉ nhắc điều nhìn thấy trong ảnh khi chắc chắn. 'binh_luan_dau' để chuỗi rỗng.")
+    else:
+        yeu_cau = (
+            f"Viết caption đăng kèm {len(anh_bytes)} ảnh của {dv.THUONG_HIEU}, mỗi trang một caption riêng.\n"
+            f"Ghi chú của chủ cửa hàng (nguồn thông tin DUY NHẤT về giá, khuyến mãi, liên hệ): {ghi_chu or '(không có)'}\n\n"
+            f"Danh sách trang:\n{ds}\n\n"
+            f"CẤU TRÚC (tiếng Việt, tự nhiên, vài emoji): 1) dòng đầu ≤125 ký tự gây chú ý, có từ khóa chính (loại xe/sản phẩm thấy trong ảnh); "
+            f"2) 2–3 câu mô tả điều NHÌN THẤY trong ảnh và điều có trong ghi chú; 3) một câu hỏi mở mời người xem nêu ý kiến "
+            f"(khác nhau giữa các trang), không xin like/chia sẻ/gắn thẻ, không hứa quà; 4) 3–5 hashtag.\n"
+            f"QUY TẮC: mỗi caption khác hẳn về câu mở và cách diễn đạt. KHÔNG bịa giá, khuyến mãi, thông số, số điện thoại, địa chỉ nếu ghi chú "
+            f"không có; không công kích hãng khác. 'binh_luan_dau' để chuỗi rỗng.")
+    content.append({"type": "text", "text": yeu_cau})
     r = dv.goi_claude(content, dv.SCHEMA_CAPTION,
                       "Bạn là người viết nội dung mạng xã hội cho cửa hàng xe máy điện tại Việt Nam, giỏi viết caption hấp dẫn, trung thực.",
                       effort="low")
@@ -122,6 +143,17 @@ def viet_caption_anh(anh_bytes, ghi_chu, pages):
             raise RuntimeError(f"AI thiếu caption cho trang {p['name']}")
         ket_qua.append(f["caption"].strip() + (f"\n\n{dv.LIEN_HE}" if dv.LIEN_HE else ""))
     return ket_qua
+
+
+def xep_anh(anh, i):
+    """Mỗi trang một thứ tự ảnh khác nhau: trang 1 giữ nguyên, trang 2 đảo ngược, trang 3 xoay vòng..."""
+    n = len(anh)
+    if n < 2 or i == 0:
+        return list(anh)
+    if i == 1:
+        return anh[::-1]
+    k = (i * max(1, n // 3)) % n or 1
+    return anh[k:] + anh[:k]
 
 
 def gio_da_hen(page):
@@ -166,40 +198,121 @@ def dang_anh_trang(page, anh_bytes, caption, thoi_diem):
     return dv.kiem_tra_fb(requests.post(f"{GRAPH}/{page['id']}/feed", data=data, timeout=120))["id"]
 
 
+def chuan_bi_anh(file_ids):
+    """Tải ảnh từ Telegram và chỉnh đẹp (cân sáng, tăng nét, làm da khách mịn sáng tự nhiên). Lỗi chỉnh ảnh thì dùng ảnh gốc."""
+    ket_qua, tong_mat = [], 0
+    for f in file_ids:
+        goc = tai_anh(f)
+        try:
+            import lam_dep
+            b, so_mat = lam_dep.lam_dep(goc)
+            tong_mat += so_mat
+            ket_qua.append(b)
+        except Exception as e:
+            log("Không chỉnh được ảnh, dùng ảnh gốc:", str(e)[:120])
+            ket_qua.append(goc)
+    log(f"Đã chỉnh {len(ket_qua)} ảnh, làm đẹp {tong_mat} khuôn mặt")
+    return ket_qua
+
+
+def tg_album(anh_bytes, caption):
+    """Gửi ảnh vào nhóm Telegram để xem trước (1 ảnh hoặc album)."""
+    try:
+        if len(anh_bytes) == 1:
+            requests.post(f"{TG}/bot{TOKEN}/sendPhoto", data={"chat_id": CHAT, "caption": caption[:1000]},
+                          files={"photo": ("anh.jpg", anh_bytes[0])}, timeout=120)
+        else:
+            media = [{"type": "photo", "media": f"attach://p{i}"} for i in range(len(anh_bytes))]
+            media[0]["caption"] = caption[:1000]
+            requests.post(f"{TG}/bot{TOKEN}/sendMediaGroup", data={"chat_id": CHAT, "media": json.dumps(media)},
+                          files={f"p{i}": (f"p{i}.jpg", b) for i, b in enumerate(anh_bytes)}, timeout=300)
+    except Exception as e:
+        log("Không gửi được ảnh xem trước:", e)
+
+
+def doc_ke_hoach(pages):
+    """Bản xem trước đã lưu (ảnh + caption + thứ tự). Không có, đã đăng rồi, hoặc đổi danh sách trang thì trả về None."""
+    try:
+        k = json.loads(KE_HOACH.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if k.get("da_dang"):
+        return None
+    if k.get("trang") != [p["id"] for p in pages]:
+        log("Danh sách trang đã đổi so với bản xem trước → làm lại.")
+        return None
+    return k
+
+
+def luu_ke_hoach(k):
+    KE_HOACH.parent.mkdir(parents=True, exist_ok=True)
+    KE_HOACH.write_text(json.dumps(k, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 def main():
     if not TOKEN:
         sys.exit("Thiếu secret TELEGRAM_BOT_TOKEN.")
     now = int(time.time())
-    nhom, offset = doc_tin_nhan(now)
-    if not CHAT:
-        log("Chưa có TELEGRAM_CHAT_ID: chỉ trả lời lệnh /id. Gõ /id trong nhóm, rồi tạo secret TELEGRAM_CHAT_ID.")
-    if offset:
-        tg_goi("getUpdates", offset=offset, limit=1, timeout=0)          # xác nhận đã đọc
-    if not nhom:
-        log("Không có ảnh mới.")
-        return 0
-    pages = dv.doc_trang(can_token=True)
+    pages = dv.doc_trang(can_token=(CHE_DO == "dang"))
     if not pages:
         sys.exit("Không có trang nào (kiểm tra trang.json và secret FB_PAGE_TOKENS).")
-    for bai in nhom:
+    if not CHAT:
+        log("Chưa có TELEGRAM_CHAT_ID: chỉ trả lời lệnh /id. Gõ /id trong nhóm, rồi tạo secret TELEGRAM_CHAT_ID.")
+
+    ke_hoach = doc_ke_hoach(pages) if (CHE_DO == "dang" and not LAM_LAI) else None
+    if ke_hoach:
+        log("Dùng đúng bản đã xem trước (ảnh và caption như đã gửi vào nhóm).")
+        offset, cac_bai = ke_hoach["offset"], ke_hoach["bai"]
+    else:
+        nhom, offset = doc_tin_nhan(now)
+        if not CHAT and offset:                                   # chưa có mã nhóm: chỉ trả lời /id rồi xác nhận, khỏi trả lời lặp lại
+            tg_goi("getUpdates", offset=offset, limit=1, timeout=0)
+        if GOP_ANH:                                               # gộp mọi ảnh nhận được, mỗi bài tối đa 10 ảnh
+            tat_ca = [f for b in nhom for f in b["anh"]]
+            ghi_chu = " | ".join(dict.fromkeys(b["ghi_chu"] for b in nhom if b["ghi_chu"]))
+            nhom = [{"anh": tat_ca[i:i + 10], "ghi_chu": ghi_chu} for i in range(0, len(tat_ca), 10)]
+        cac_bai = [{"anh": b["anh"][:10], "ghi_chu": b["ghi_chu"], "caps": None} for b in nhom]
+    if not cac_bai:
+        log("Không có ảnh mới.")
+        if offset and CHE_DO == "dang":
+            tg_goi("getUpdates", offset=offset, limit=1, timeout=0)
+        if CHE_DO == "dang" and CHE_DO_ANH == "ngay" and os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+            noi("ℹ️ Hôm nay chưa có ảnh nào trong nhóm để đăng. Gửi ảnh vào nhóm, ngày mai 20h mình sẽ đăng.")
+        return 0
+
+    for bai in cac_bai:
         ghi = bai["ghi_chu"]
-        ngay = bool(re.search(r"#ngay\b", ghi, re.I))
+        ngay = CHE_DO_ANH == "ngay" or bool(re.search(r"#ngay\b", ghi, re.I))
         ghi = re.sub(r"#ngay\b", "", ghi, flags=re.I).strip()
-        anh = bai["anh"][:10]
-        log(f"Bài mới: {len(anh)} ảnh, ghi chú: {ghi[:80]!r}, {'đăng ngay' if ngay else 'hẹn giờ'}")
+        anh = bai["anh"]
+        log(f"Bài: {len(anh)} ảnh, ghi chú: {ghi[:80]!r}, {'đăng ngay' if ngay else 'hẹn giờ'}, chế độ {CHE_DO}")
         try:
-            data = [tai_anh(f) for f in anh]
-            caps = viet_caption_anh(data, ghi, pages)
+            data = chuan_bi_anh(anh)
+            if not bai.get("caps"):
+                bai["caps"] = viet_caption_anh(data, ghi, pages)
         except Exception as e:
             log("LỖI chuẩn bị bài:", e)
             noi(f"❌ Không xử lý được bộ ảnh ({len(anh)} ảnh): {str(e)[:500]}")
             continue
-        bao = []
+        caps = bai["caps"]
+
+        if CHE_DO != "dang":                                       # ---- XEM TRƯỚC: chưa đăng gì ----
+            tg_album(data, f"👀 XEM TRƯỚC – {len(anh)} ảnh đã chỉnh (CHƯA ĐĂNG)" + (f"\nGhi chú: {ghi[:200]}" if ghi else ""))
+            thu_tu = list(range(1, len(anh) + 1))
+            noi("\n\n".join(f"📄 {p['name']} – thứ tự ảnh: {', '.join(map(str, xep_anh(thu_tu, i)))}\n{c}"
+                             for i, (p, c) in enumerate(zip(pages, caps))))
+            continue
+
+        bao = []                                                   # ---- ĐĂNG THẬT ----
         for i, (p, cap) in enumerate(zip(pages, caps)):
             try:
+                if ngay and i > 0:                                  # cách nhau vài phút giữa các trang để tránh bị coi là spam
+                    cho = (LECH_TRANG_PHUT + (i % 2) * 0.5) * 60
+                    log(f"Chờ {cho / 60:.1f} phút trước khi đăng trang kế tiếp…")
+                    time.sleep(cho)
                 t = None if ngay else chon_gio(i, gio_da_hen(p), now)
-                pid = dang_anh_trang(p, data, cap, t)
-                gio = "đã đăng ngay" if not t else "hẹn " + datetime.fromtimestamp(t, VN).strftime("%H:%M %d/%m")
+                pid = dang_anh_trang(p, xep_anh(data, i), cap, t)
+                gio = "đã đăng" if not t else "hẹn " + datetime.fromtimestamp(t, VN).strftime("%H:%M %d/%m")
                 bao.append(f"✅ {p['name']}: {gio}")
                 log(f"[{p['name']}] {gio} ({pid})")
             except Exception as e:
@@ -207,6 +320,14 @@ def main():
                 bao.append(f"❌ {p['name']}: {str(e)[:200]}")
         noi(f"📸 Bộ ảnh {len(anh)} ảnh" + (f" – «{ghi[:60]}»" if ghi else "") + "\n" + "\n".join(bao) +
             "\n\nCaption trang đầu:\n" + caps[0][:600])
+
+    if CHE_DO == "dang":
+        if offset:
+            tg_goi("getUpdates", offset=offset, limit=1, timeout=0)          # xác nhận đã dùng các ảnh này
+        luu_ke_hoach({"da_dang": True, "trang": [p["id"] for p in pages], "offset": offset, "bai": []})
+    else:
+        luu_ke_hoach({"da_dang": False, "trang": [p["id"] for p in pages], "offset": offset, "bai": cac_bai})
+        noi("✅ Nếu ổn, vào GitHub → Actions → Dang anh len Fanpage → Run workflow, chọn che_do = dang để ĐĂNG ĐÚNG bản này.")
     return 0
 
 
