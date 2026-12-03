@@ -35,6 +35,9 @@ KE_HOACH = Path(os.environ.get("KE_HOACH_DIR", "quyetdinh_anh")) / "ke_hoach.jso
 GIO_DANG = os.environ.get("GIO_DANG", "09:00,12:00,19:30")        # các khung giờ đăng mỗi ngày (giờ Việt Nam)
 LECH_TRANG_PHUT = int(os.environ.get("LECH_TRANG_PHUT", "7"))      # trang sau đăng lệch trang trước ngần này phút
 CHO_ALBUM_GIAY = int(os.environ.get("CHO_ALBUM_GIAY", "90"))       # đợi đủ album mới xử lý
+SO_ANH_TOI_DA = int(os.environ.get("SO_ANH_TOI_DA", "4"))           # mỗi lần chỉ đăng tối đa ngần này ảnh (chọn ảnh đẹp nhất)
+DIEM_TOI_THIEU = int(os.environ.get("DIEM_TOI_THIEU", "6"))         # ảnh dưới điểm này (thang 10) bị loại, không chỉnh, không đăng
+SO_ANH_XEM_XET = 30                                                # số ảnh tối đa đưa AI xem mỗi lần
 SO_NGAY_TOI_DA = 14
 VN = timezone(timedelta(hours=7))
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
@@ -56,11 +59,16 @@ def noi(text, chat=None):
         log("Không gửi được Telegram:", e)
 
 
+_ANH = {}
+
+
 def tai_anh(file_id):
-    p = tg_goi("getFile", file_id=file_id)["file_path"]
-    r = requests.get(f"{TG}/file/bot{TOKEN}/{p}", timeout=120)
-    r.raise_for_status()
-    return r.content
+    if file_id not in _ANH:
+        p = tg_goi("getFile", file_id=file_id)["file_path"]
+        r = requests.get(f"{TG}/file/bot{TOKEN}/{p}", timeout=120)
+        r.raise_for_status()
+        _ANH[file_id] = r.content
+    return _ANH[file_id]
 
 
 def doc_tin_nhan(now):
@@ -117,11 +125,15 @@ def viet_caption_anh(anh_bytes, ghi_chu, pages):
             f"Viết caption đăng kèm {len(anh_bytes)} ảnh của {dv.THUONG_HIEU}, mỗi trang một caption riêng.\n"
             f"Ghi chú của chủ cửa hàng (nếu có): {ghi_chu or '(không có)'}\n\n"
             f"Danh sách trang:\n{ds}\n\n"
-            f"ĐÂY LÀ BÀI CẢM ƠN KHÁCH HÀNG. Giọng THÂN MẬT, ấm áp, chân thành như người nhà, xưng 'em', gọi 'quý khách'. NGẮN GỌN: tối đa 4 dòng ngắn, "
-            f"tổng dưới 350 ký tự, vài emoji. Nội dung theo thứ tự: (1) lời cảm ơn quý khách đã tin tưởng, chọn và đồng hành cùng {dv.THUONG_HIEU}; "
-            f"(2) lời kêu gọi: quý khách có người thân, bạn bè đang cần mua xe chính hãng thì giới thiệu giúp em {dv.THUONG_HIEU} nhé; "
-            f"(3) 2–3 hashtag gồm #{dv.THUONG_HIEU.replace(' ', '')}.\n"
-            f"QUY TẮC: mỗi trang diễn đạt khác hẳn nhau (câu mở và cách cảm ơn khác nhau, nhưng đủ 2 ý cảm ơn và nhờ giới thiệu). "
+            f"ĐÂY LÀ BÀI CẢM ƠN KHÁCH HÀNG. Viết như CHÍNH CHỦ CỬA HÀNG tự gõ điện thoại, giọng bình dân, giản dị, gần gũi, nói chuyện bình thường như người miền Trung đang nhắn tin cho khách quen. "
+            f"Xưng 'em', gọi khách là 'anh chị' hoặc 'quý khách' (chọn cách nào tự nhiên theo ảnh, không biết giới tính thì dùng 'anh chị'). "
+            f"RẤT NGẮN: 2–3 câu, tổng dưới 200 ký tự, tối đa 1–2 emoji, KHÔNG xuống dòng nhiều. "
+            f"Ý chính: (1) cảm ơn khách đã tin tưởng chọn xe ở {dv.THUONG_HIEU} (nói đơn giản, thật lòng); "
+            f"(2) nhờ giới thiệu: ai có người thân, bạn bè cần mua xe chính hãng thì nhắn giới thiệu cho em {dv.THUONG_HIEU} nhé. "
+            f"Cuối cùng 1 hashtag duy nhất: #{dv.THUONG_HIEU.replace(' ', '')}.\n"
+            f"TUYỆT ĐỐI TRÁNH văn mẫu quảng cáo: không dùng các từ 'tri ân', 'đồng hành', 'trân trọng', 'vô cùng', 'hân hạnh', 'uy tín chất lượng', không câu cảm thán dài, "
+            f"không liệt kê, không gạch đầu dòng, không viết hoa lung tung. Đọc lên phải giống người thật nói, không giống AI hay quảng cáo.\n"
+            f"QUY TẮC: mỗi trang diễn đạt khác nhau (câu mở khác, cách nhờ giới thiệu khác) nhưng đều đủ 2 ý. "
             f"KHÔNG bịa tên khách, tên xe, giá, khuyến mãi, số điện thoại hay địa chỉ nếu ghi chú không có. Không hứa quà hay giảm giá để đổi lấy giới thiệu. "
             f"Chỉ nhắc điều nhìn thấy trong ảnh khi chắc chắn. 'binh_luan_dau' để chuỗi rỗng.")
     else:
@@ -136,7 +148,7 @@ def viet_caption_anh(anh_bytes, ghi_chu, pages):
             f"không có; không công kích hãng khác. 'binh_luan_dau' để chuỗi rỗng.")
     content.append({"type": "text", "text": yeu_cau})
     r = dv.goi_claude(content, dv.SCHEMA_CAPTION,
-                      "Bạn là người viết nội dung mạng xã hội cho cửa hàng xe máy điện tại Việt Nam, giỏi viết caption hấp dẫn, trung thực.",
+                      "Bạn là chủ một cửa hàng xe máy điện nhỏ ở Việt Nam, tự viết bài đăng fanpage bằng lời nói thường ngày: ngắn, giản dị, chân thật, không văn vẻ, không quảng cáo.",
                       effort="low")
     ket_qua = []
     for i, p in enumerate(pages):
@@ -198,6 +210,76 @@ def dang_anh_trang(page, anh_bytes, caption, thoi_diem):
     if thoi_diem:
         data.update({"published": "false", "scheduled_publish_time": str(thoi_diem)})
     return dv.kiem_tra_fb(requests.post(f"{GRAPH}/{page['id']}/feed", data=data, timeout=120))["id"]
+
+
+SCHEMA_CHON = {
+    "type": "object",
+    "properties": {"anh": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"so_thu_tu": {"type": "integer"}, "diem": {"type": "integer"}, "dat": {"type": "boolean"},
+                       "trung_voi": {"type": "integer"}, "ly_do": {"type": "string"}},
+        "required": ["so_thu_tu", "diem", "dat", "trung_voi", "ly_do"], "additionalProperties": False}}},
+    "required": ["anh"], "additionalProperties": False,
+}
+
+
+def _do_net(b):
+    import cv2
+    import numpy as np
+    g = cv2.imdecode(np.frombuffer(b, np.uint8), cv2.IMREAD_GRAYSCALE)
+    if g is None:
+        return 0.0
+    g = cv2.resize(g, (640, int(640 * g.shape[0] / g.shape[1])))
+    return float(cv2.Laplacian(g, cv2.CV_64F).var())
+
+
+def chon_anh_dep(file_ids, toi_da=None):
+    """Chọn tối đa `toi_da` ảnh đẹp, đạt yêu cầu để chỉnh và đăng. Trả về (danh sách file_id đã chọn, tin nhắn báo cáo)."""
+    toi_da = toi_da or SO_ANH_TOI_DA
+    ids = file_ids[:SO_ANH_XEM_XET]
+    anh = [tai_anh(f) for f in ids]
+    kq = None
+    try:
+        from PIL import Image
+        content = []
+        for i, b in enumerate(anh):
+            im = Image.open(io.BytesIO(b)).convert("RGB")
+            im.thumbnail((1000, 1000))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=82)
+            content.append({"type": "text", "text": f"Ảnh số {i + 1}:"})
+            content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                       "data": base64.b64encode(buf.getvalue()).decode()}})
+        content.append({"type": "text", "text": (
+            f"Đây là {len(anh)} ảnh khách nhận xe / giao xe do cửa hàng xe máy điện {dv.THUONG_HIEU} chụp. "
+            f"Hãy chấm từng ảnh như một biên tập viên ảnh quảng cáo khó tính, thang 1–10: "
+            f"ảnh rõ nét (không rung, không out nét), bố cục đẹp, thấy rõ khách + xe (+ biển hiệu nếu có), nét mặt tự nhiên, ánh sáng tốt, "
+            f"không bị che mặt, không cắt cụt người/xe, nền gọn. 'dat' = true chỉ khi ảnh đủ đẹp để đăng công khai lên fanpage "
+            f"(ảnh mờ, nhắm mắt/ nét mặt xấu, tư thế khó coi, thiếu xe, lộ thông tin nhạy cảm như biển số rõ hoặc giấy tờ, ảnh chụp màn hình thì dat=false). "
+            f"Nếu nhiều ảnh gần giống nhau (cùng khoảnh khắc), chỉ cho ảnh đẹp nhất dat=true, các ảnh còn lại dat=false và 'trung_voi' = số thứ tự ảnh đẹp hơn (0 nếu không trùng). "
+            f"'ly_do' ≤ 12 từ tiếng Việt. Trả về đủ {len(anh)} ảnh.")})
+        r = dv.goi_claude(content, SCHEMA_CHON,
+                          "Bạn là biên tập viên ảnh thương mại, chọn ảnh đăng fanpage bán xe, khắt khe, công bằng.", effort="low")
+        kq = {a["so_thu_tu"]: a for a in r["anh"] if 1 <= a["so_thu_tu"] <= len(anh)}
+    except Exception as e:
+        log("AI chọn ảnh lỗi, chọn theo độ nét:", str(e)[:150])
+    chon, bo = [], []
+    if kq:
+        ds = sorted(kq.values(), key=lambda a: -a["diem"])
+        for a in ds:
+            if a["dat"] and a["diem"] >= DIEM_TOI_THIEU and len(chon) < toi_da:
+                chon.append(a["so_thu_tu"])
+            else:
+                bo.append(f"ảnh {a['so_thu_tu']} ({a['diem']}/10: {a['ly_do'] or 'không đạt'})")
+    else:
+        nets = sorted(range(1, len(anh) + 1), key=lambda i: -_do_net(anh[i - 1]))
+        chon = [i for i in nets if _do_net(anh[i - 1]) > 60][:toi_da]
+        bo = [f"ảnh {i}" for i in nets if i not in chon]
+    chon.sort()
+    bc = f"🖼️ Đã xem {len(ids)} ảnh → chọn {len(chon)} ảnh đạt: " + (", ".join(map(str, chon)) or "không có") + "."
+    if bo:
+        bc += "\nBỏ: " + "; ".join(bo[:12])
+    return [ids[i - 1] for i in chon], bc
 
 
 def chuan_bi_anh(file_ids):
@@ -273,11 +355,11 @@ def main():
         nhom, offset = doc_tin_nhan(now)
         if not CHAT and offset:                                   # chưa có mã nhóm: chỉ trả lời /id rồi xác nhận, khỏi trả lời lặp lại
             tg_goi("getUpdates", offset=offset, limit=1, timeout=0)
-        if GOP_ANH:                                               # gộp mọi ảnh nhận được, mỗi bài tối đa 10 ảnh
+        if GOP_ANH:                                               # gộp mọi ảnh nhận được rồi chọn ra ảnh đẹp nhất (tối đa SO_ANH_TOI_DA)
             tat_ca = [f for b in nhom for f in b["anh"]]
             ghi_chu = " | ".join(dict.fromkeys(b["ghi_chu"] for b in nhom if b["ghi_chu"]))
-            nhom = [{"anh": tat_ca[i:i + 10], "ghi_chu": ghi_chu} for i in range(0, len(tat_ca), 10)]
-        cac_bai = [{"anh": b["anh"][:10], "ghi_chu": b["ghi_chu"], "caps": None} for b in nhom]
+            nhom = [{"anh": tat_ca, "ghi_chu": ghi_chu}] if tat_ca else []
+        cac_bai = [{"anh": b["anh"], "ghi_chu": b["ghi_chu"], "caps": None, "da_chon": False} for b in nhom]
     if not cac_bai:
         log("Không có ảnh mới.")
         if offset and CHE_DO == "dang":
@@ -291,6 +373,21 @@ def main():
         ngay = CHE_DO_ANH == "ngay" or bool(re.search(r"#ngay\b", ghi, re.I))
         ghi = re.sub(r"#ngay\b", "", ghi, flags=re.I).strip()
         anh = bai["anh"]
+        if not bai.get("da_chon") and not ke_hoach:
+            try:
+                anh, bc = chon_anh_dep(anh)
+            except Exception as e:
+                log("LỖI chọn ảnh:", e)
+                noi(f"❌ Không chọn được ảnh: {str(e)[:400]}")
+                bai["loi"] = True
+                continue
+            log(bc.replace("\n", " | "))
+            noi(bc)
+            bai["anh"], bai["da_chon"] = anh, True
+            if not anh:
+                bai["bo_qua"] = True
+                noi("ℹ️ Không có ảnh nào đủ đẹp để đăng lần này. Gửi thêm ảnh rõ nét hơn nhé.")
+                continue
         log(f"Bài: {len(anh)} ảnh, ghi chú: {ghi[:80]!r}, {'đăng ngay' if ngay else 'hẹn giờ'}, chế độ {CHE_DO}")
         try:
             data = chuan_bi_anh(anh)
@@ -299,6 +396,7 @@ def main():
         except Exception as e:
             log("LỖI chuẩn bị bài:", e)
             noi(f"❌ Không xử lý được bộ ảnh ({len(anh)} ảnh): {str(e)[:500]}")
+            bai["loi"] = True
             continue
         caps = bai["caps"]
 
@@ -332,8 +430,16 @@ def main():
             tg_goi("getUpdates", offset=offset, limit=1, timeout=0)          # xác nhận đã dùng các ảnh này
         luu_ke_hoach({"da_dang": True, "trang": [p["id"] for p in pages], "offset": offset, "bai": []})
     else:
-        luu_ke_hoach({"da_dang": False, "trang": [p["id"] for p in pages], "offset": offset, "bai": cac_bai})
-        noi("✅ Nếu ổn, vào GitHub → Actions → Dang anh len Fanpage → Run workflow, chọn che_do = dang để ĐĂNG ĐÚNG bản này.")
+        tot = [b for b in cac_bai if not b.get("loi") and b.get("caps")]
+        if all(b.get("bo_qua") for b in cac_bai):
+            noi("ℹ️ Chưa có ảnh đạt để lưu bản xem trước.")
+            return 0
+        if len(tot) == len([b for b in cac_bai if not b.get("bo_qua")]) and tot:
+            luu_ke_hoach({"da_dang": False, "trang": [p["id"] for p in pages], "offset": offset, "bai": tot})
+            noi("✅ Nếu ổn, vào GitHub → Actions → Dang anh len Fanpage → Run workflow, chọn che_do = dang để ĐĂNG ĐÚNG bản này.")
+        else:
+            noi("⚠️ Có lỗi ở bước chuẩn bị, CHƯA lưu bản xem trước. Sửa lỗi rồi chạy lại che_do = thu (ảnh vẫn còn trong nhóm).")
+            return 1
     return 0
 
 
