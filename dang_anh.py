@@ -36,6 +36,7 @@ GIO_DANG = os.environ.get("GIO_DANG", "09:00,12:00,19:30")        # các khung g
 LECH_TRANG_PHUT = int(os.environ.get("LECH_TRANG_PHUT", "7"))      # trang sau đăng lệch trang trước ngần này phút
 CHO_ALBUM_GIAY = int(os.environ.get("CHO_ALBUM_GIAY", "90"))       # đợi đủ album mới xử lý
 SO_ANH_TOI_DA = int(os.environ.get("SO_ANH_TOI_DA", "4"))           # mỗi lần chỉ đăng tối đa ngần này ảnh (chọn ảnh đẹp nhất)
+CHIA_ANH = os.environ.get("CHIA_ANH", "1") == "1"                    # 1: mỗi trang đăng bộ ảnh KHÁC NHAU (chia từ các ảnh đạt) | 0: các trang dùng chung ảnh, khác thứ tự
 DIEM_TOI_THIEU = int(os.environ.get("DIEM_TOI_THIEU", "6"))         # ảnh dưới điểm này (thang 10) bị loại, không chỉnh, không đăng
 SO_ANH_XEM_XET = 30                                                # số ảnh tối đa đưa AI xem mỗi lần
 SO_NGAY_TOI_DA = 14
@@ -46,10 +47,20 @@ NGUOI = str(os.environ.get("NGUOI_DUOC_GUI", "")).strip()          # để trố
 
 
 def tg_goi(method, **params):
-    r = requests.post(f"{TG}/bot{TOKEN}/{method}", data=params, timeout=60).json()
-    if not r.get("ok"):
-        raise RuntimeError(f"Telegram {method}: {r.get('description')}")
-    return r["result"]
+    """Gọi Telegram, tự thử lại khi mạng chập chờn (Connection reset...). Lỗi do Telegram từ chối (sai mã...) thì báo ngay."""
+    loi = None
+    for lan in range(5):
+        try:
+            r = requests.post(f"{TG}/bot{TOKEN}/{method}", data=params, timeout=60).json()
+        except (requests.ConnectionError, requests.Timeout, ValueError) as e:
+            loi = e
+            log(f"Telegram {method}: mạng lỗi (lần {lan + 1}/5), thử lại…")
+            time.sleep(3 * (lan + 1))
+            continue
+        if not r.get("ok"):
+            raise RuntimeError(f"Telegram {method}: {r.get('description')}")
+        return r["result"]
+    raise ConnectionError(f"Không kết nối được Telegram sau 5 lần thử: {loi}")
 
 
 def noi(text, chat=None):
@@ -107,25 +118,27 @@ def doc_tin_nhan(now):
     return [nhom[k] for k in thu_tu], offset
 
 
-def viet_caption_anh(anh_bytes, ghi_chu, pages):
+def viet_caption_anh(anh_bytes, ghi_chu, pages, chia=None):
     """AI xem ảnh + ghi chú và viết 1 caption riêng cho mỗi trang."""
     from PIL import Image
     content = []
-    for b in anh_bytes[:6]:
+    for k, b in enumerate(anh_bytes[:12], 1):
+        content.append({"type": "text", "text": f"Ảnh số {k}:"})
         im = Image.open(io.BytesIO(b)).convert("RGB")
-        im.thumbnail((1400, 1400))
+        im.thumbnail((1100, 1100))
         buf = io.BytesIO()
         im.save(buf, "JPEG", quality=85)
         content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                    "data": base64.b64encode(buf.getvalue()).decode()}})
-    ds = "\n".join(f"{i + 1}. Trang \"{p['name']}\" – phong cách: {p.get('phong_cach') or 'thân thiện, tự nhiên, gần gũi'}"
+    ds = "\n".join(f"{i + 1}. Trang \"{p['name']}\"" + (f" – đăng các ảnh số {', '.join(str(x + 1) for x in chia[i])}" if chia else "")
+                   + f" – phong cách: {p.get('phong_cach') or 'thân thiện, tự nhiên, gần gũi'}"
                    + (f" – hashtag riêng của trang (nên dùng): {p['hashtag']}" if p.get('hashtag') else "")
                    for i, p in enumerate(pages))
     if KIEU_BAI == "cam_on":
         yeu_cau = (
             f"Viết caption đăng kèm {len(anh_bytes)} ảnh của {dv.THUONG_HIEU}, mỗi trang một caption riêng.\n"
             f"Ghi chú của chủ cửa hàng (nếu có): {ghi_chu or '(không có)'}\n\n"
-            f"Danh sách trang:\n{ds}\n\n"
+            f"Danh sách trang:\n{ds}\n(Mỗi trang chỉ đăng các ảnh được ghi cho trang đó: viết caption và chọn hashtag theo đúng những ảnh ấy.)\n\n"
             f"ĐÂY LÀ BÀI CẢM ƠN KHÁCH HÀNG. Viết như CHÍNH CHỦ CỬA HÀNG tự gõ điện thoại, giọng bình dân, giản dị, gần gũi, nói chuyện bình thường như người miền Trung đang nhắn tin cho khách quen. "
             f"Xưng 'em', gọi khách là 'anh chị' hoặc 'quý khách' (chọn cách nào tự nhiên theo ảnh, không biết giới tính thì dùng 'anh chị'). "
             f"RẤT NGẮN: 2–3 câu, phần lời dưới 200 ký tự (không tính hashtag), tối đa 1–2 emoji, KHÔNG xuống dòng nhiều. "
@@ -144,7 +157,7 @@ def viet_caption_anh(anh_bytes, ghi_chu, pages):
         yeu_cau = (
             f"Viết caption đăng kèm {len(anh_bytes)} ảnh của {dv.THUONG_HIEU}, mỗi trang một caption riêng.\n"
             f"Ghi chú của chủ cửa hàng (nguồn thông tin DUY NHẤT về giá, khuyến mãi, liên hệ): {ghi_chu or '(không có)'}\n\n"
-            f"Danh sách trang:\n{ds}\n\n"
+            f"Danh sách trang:\n{ds}\n(Mỗi trang chỉ đăng các ảnh được ghi cho trang đó: viết caption và chọn hashtag theo đúng những ảnh ấy.)\n\n"
             f"CẤU TRÚC (tiếng Việt, tự nhiên, vài emoji): 1) dòng đầu ≤125 ký tự gây chú ý, có từ khóa chính (loại xe/sản phẩm thấy trong ảnh); "
             f"2) 2–3 câu mô tả điều NHÌN THẤY trong ảnh và điều có trong ghi chú; 3) một câu hỏi mở mời người xem nêu ý kiến "
             f"(khác nhau giữa các trang), không xin like/chia sẻ/gắn thẻ, không hứa quà; 4) 3–5 hashtag.\n"
@@ -172,6 +185,23 @@ def xep_anh(anh, i):
         return anh[::-1]
     k = (i * max(1, n // 3)) % n or 1
     return anh[k:] + anh[:k]
+
+
+def chia_anh(n, so_trang):
+    """Chia n ảnh đã chọn (xếp từ đẹp nhất) cho các trang. Trả về (danh sách chỉ số ảnh của từng trang, có dùng chung ảnh không).
+    Đủ ảnh thì mỗi trang một bộ ảnh riêng (chia luân phiên để trang nào cũng có ảnh đẹp); ít ảnh thì các trang dùng chung, khác thứ tự."""
+    if not CHIA_ANH or n < so_trang:
+        return [list(range(min(n, SO_ANH_TOI_DA))) for _ in range(so_trang)], True
+    ds = [[] for _ in range(so_trang)]
+    for r in range(n):
+        ds[r % so_trang].append(r)
+    return [d[:SO_ANH_TOI_DA] for d in ds], False
+
+
+def thu_tu_trang(bai, i):
+    """Thứ tự (chỉ số) ảnh sẽ đăng lên trang thứ i."""
+    d = list(bai["chia"][i])
+    return xep_anh(d, i) if bai.get("chung") else d
 
 
 def gio_da_hen(page):
@@ -279,7 +309,6 @@ def chon_anh_dep(file_ids, toi_da=None):
         nets = sorted(range(1, len(anh) + 1), key=lambda i: -_do_net(anh[i - 1]))
         chon = [i for i in nets if _do_net(anh[i - 1]) > 60][:toi_da]
         bo = [f"ảnh {i}" for i in nets if i not in chon]
-    chon.sort()
     bc = f"🖼️ Đã xem {len(ids)} ảnh → chọn {len(chon)} ảnh đạt: " + (", ".join(map(str, chon)) or "không có") + "."
     if bo:
         bc += "\nBỏ: " + "; ".join(bo[:12])
@@ -351,6 +380,8 @@ def main():
     now = int(time.time())
     try:
         log("Đang dùng bot: @" + tg_goi("getMe").get("username", "?"))
+    except ConnectionError as e:
+        sys.exit(f"Mạng GitHub không kết nối được Telegram lúc này (không phải lỗi mã bot): {e}. Chạy lại (Re-run) sau vài phút.")
     except Exception as e:
         sys.exit(f"Mã bot trong secret TELEGRAM_BOT_TOKEN không dùng được: {e}. Lấy mã mới bằng /token trong BotFather.")
     pages = dv.doc_trang(can_token=(CHE_DO == "dang"))
@@ -387,7 +418,7 @@ def main():
         anh = bai["anh"]
         if not bai.get("da_chon") and not ke_hoach:
             try:
-                anh, bc = chon_anh_dep(anh)
+                anh, bc = chon_anh_dep(anh, SO_ANH_TOI_DA * len(pages) if CHIA_ANH else SO_ANH_TOI_DA)
             except Exception as e:
                 log("LỖI chọn ảnh:", e)
                 noi(f"❌ Không chọn được ảnh: {str(e)[:400]}")
@@ -396,6 +427,8 @@ def main():
             log(bc.replace("\n", " | "))
             noi(bc)
             bai["anh"], bai["da_chon"] = anh, True
+            if anh:
+                bai["chia"], bai["chung"] = chia_anh(len(anh), len(pages))
             if not anh:
                 bai["bo_qua"] = True
                 noi("ℹ️ Không có ảnh nào đủ đẹp để đăng lần này. Gửi thêm ảnh rõ nét hơn nhé.")
@@ -404,7 +437,7 @@ def main():
         try:
             data = chuan_bi_anh(anh)
             if not bai.get("caps"):
-                bai["caps"] = viet_caption_anh(data, ghi, pages)
+                bai["caps"] = viet_caption_anh(data, ghi, pages, bai["chia"])
         except Exception as e:
             log("LỖI chuẩn bị bài:", e)
             noi(f"❌ Không xử lý được bộ ảnh ({len(anh)} ảnh): {str(e)[:500]}")
@@ -414,10 +447,11 @@ def main():
 
         if CHE_DO != "dang":                                       # ---- XEM TRƯỚC: chưa đăng gì ----
             noi(BAO_CAO_ANH)
-            tg_album(data, f"👀 XEM TRƯỚC – {len(anh)} ảnh đã chỉnh (CHƯA ĐĂNG)" + (f"\nGhi chú: {ghi[:200]}" if ghi else ""))
-            thu_tu = list(range(1, len(anh) + 1))
-            noi("\n\n".join(f"📄 {p['name']} – thứ tự ảnh: {', '.join(map(str, xep_anh(thu_tu, i)))}\n{c}"
-                             for i, (p, c) in enumerate(zip(pages, caps))))
+            for i, (p, c) in enumerate(zip(pages, caps)):
+                idx = thu_tu_trang(bai, i)
+                tg_album([data[j] for j in idx], f"📄 {p['name']} – {len(idx)} ảnh (XEM TRƯỚC, CHƯA ĐĂNG)\n\n{c}")
+            if bai.get("chung"):
+                noi("ℹ️ Ít ảnh đạt hơn số trang nên các trang dùng chung ảnh (khác thứ tự).")
             continue
 
         bao = []                                                   # ---- ĐĂNG THẬT ----
@@ -428,7 +462,7 @@ def main():
                     log(f"Chờ {cho / 60:.1f} phút trước khi đăng trang kế tiếp…")
                     time.sleep(cho)
                 t = None if ngay else chon_gio(i, gio_da_hen(p), now)
-                pid = dang_anh_trang(p, xep_anh(data, i), cap, t)
+                pid = dang_anh_trang(p, [data[j] for j in thu_tu_trang(bai, i)], cap, t)
                 gio = "đã đăng" if not t else "hẹn " + datetime.fromtimestamp(t, VN).strftime("%H:%M %d/%m")
                 bao.append(f"✅ {p['name']}: {gio}")
                 log(f"[{p['name']}] {gio} ({pid})")
