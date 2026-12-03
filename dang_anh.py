@@ -66,6 +66,7 @@ def tai_anh(file_id):
 def doc_tin_nhan(now):
     """Trả về (các nhóm ảnh cần đăng, offset cần xác nhận). Chỉ lấy tin đã đủ 'tuổi' để album gửi đủ."""
     ups = tg_goi("getUpdates", timeout=0, allowed_updates=json.dumps(["message"]))
+    log(f"Telegram: nhận {len(ups)} tin chưa đọc" + (" (nếu luôn bằng 0 dù bạn đã gửi tin: mã bot trong secret không phải bot đang ở trong nhóm)" if not ups else ""))
     nhom, thu_tu, offset = {}, [], None
     for u in sorted(ups, key=lambda x: x["update_id"]):
         m = u.get("message") or {}
@@ -75,6 +76,7 @@ def doc_tin_nhan(now):
         chat = str((m.get("chat") or {}).get("id", ""))
         txt = (m.get("text") or "").strip()
         if txt.startswith("/id"):
+            log(f"Trả lời lệnh /id cho nhóm {chat}")
             noi(f"Chat ID: {chat}\nUser ID của bạn: {(m.get('from') or {}).get('id')}", chat)
             continue
         if not CHAT or chat != CHAT:
@@ -253,6 +255,10 @@ def main():
     if not TOKEN:
         sys.exit("Thiếu secret TELEGRAM_BOT_TOKEN.")
     now = int(time.time())
+    try:
+        log("Đang dùng bot: @" + tg_goi("getMe").get("username", "?"))
+    except Exception as e:
+        sys.exit(f"Mã bot trong secret TELEGRAM_BOT_TOKEN không dùng được: {e}. Lấy mã mới bằng /token trong BotFather.")
     pages = dv.doc_trang(can_token=(CHE_DO == "dang"))
     if not pages:
         sys.exit("Không có trang nào (kiểm tra trang.json và secret FB_PAGE_TOKENS).")
