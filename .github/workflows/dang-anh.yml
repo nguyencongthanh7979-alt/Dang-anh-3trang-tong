@@ -33,6 +33,8 @@ jobs:
       LECH_TRANG_PHUT: ${{ vars.LECH_TRANG_PHUT || '7' }}
       CHE_DO: ${{ inputs.che_do || vars.CHE_DO || 'thu' }}
       LAM_LAI: ${{ inputs.lam_lai || 'false' }}
+      SO_ANH_TOI_DA: ${{ vars.SO_ANH_TOI_DA || '4' }}
+      DIEM_TOI_THIEU: ${{ vars.DIEM_TOI_THIEU || '6' }}
       LAM_MO_HAU_CANH: ${{ vars.LAM_MO_HAU_CANH || '0.5' }}
       LAM_DEP_DA: ${{ vars.LAM_DEP_DA || '0.6' }}
       LIEN_HE: ${{ vars.LIEN_HE || '' }}
@@ -52,7 +54,8 @@ jobs:
           path: |
             ~/.u2net
             ~/.rembg
-          key: rembg-u2net
+            ~/.cache/tp_biker
+          key: rembg-u2net-depth
       - name: Khoi phuc ban xem truoc da luu
         uses: actions/cache@v4
         with:
