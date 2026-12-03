@@ -115,9 +115,17 @@ def do_do_sau(arr_u8):
         import onnxruntime as ort
         if "d" not in LUC:
             if not os.path.exists(DEPTH_FILE) or os.path.getsize(DEPTH_FILE) < 50_000_000:
+                import time
                 import urllib.request
                 os.makedirs(os.path.dirname(DEPTH_FILE), exist_ok=True)
-                urllib.request.urlretrieve(DEPTH_URL, DEPTH_FILE)
+                for lan in range(4):
+                    try:
+                        urllib.request.urlretrieve(DEPTH_URL, DEPTH_FILE)
+                        break
+                    except Exception:
+                        if lan == 3:
+                            raise
+                        time.sleep(5 * (lan + 1))
             LUC["d"] = ort.InferenceSession(DEPTH_FILE, providers=["CPUExecutionProvider"])
         h, w = arr_u8.shape[:2]
         x = cv2.resize(arr_u8, (518, 518), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
@@ -128,7 +136,7 @@ def do_do_sau(arr_u8):
         return np.clip((d - lo) / max(hi - lo, 1e-6), 0, 1).astype(np.float32)
     except Exception as e:
         print("Không đo được độ sâu:", str(e)[:100], flush=True)
-        GHI.add("không đo được độ sâu (dùng cách mờ đơn giản): " + str(e)[:80])
+        GHI.add("không đo được độ sâu: " + str(e)[:80])
         return None
 
 
@@ -137,8 +145,9 @@ def mo_nen_nhe(arr_u8, m, do):
     ánh sáng ở nền nở thành đốm tròn mềm (bokeh). Không đo được độ sâu thì dùng cách mờ theo khoảng cách từ chủ thể."""
     import cv2
     d = do_do_sau(arr_u8)
-    if d is None:
-        return mo_nen_theo_mask(arr_u8, m, do)
+    if d is None:                                                 # không có bản đồ độ sâu thì KHÔNG làm mờ (mờ theo viền người nhìn rất giả)
+        GHI.add("bỏ qua xóa phông vì chưa có mô hình độ sâu")
+        return arr_u8
     h, w = arr_u8.shape[:2]
     to = max(h, w)
     k = do / 0.5
@@ -176,17 +185,16 @@ def hoan_thien(arr_u8, m):
     L = lab[..., 0].astype(np.float32) / 255.0
     nen = cv2.GaussianBlur(L, (0, 0), max(arr_u8.shape[:2]) * 0.03)
     L = L + 0.30 * (1 - nen) * (1 - L) * 0.5 - 0.20 * nen * L * 0.5          # nâng vùng tối, hạ vùng cháy sáng
-    cl = cv2.createCLAHE(clipLimit=1.6, tileGridSize=(6, 6)).apply((np.clip(L, 0, 1) * 255).astype(np.uint8)).astype(np.float32) / 255.0
-    lab[..., 0] = (np.clip(0.65 * L + 0.35 * cl, 0, 1) * 255).astype(np.uint8)
+    cl = cv2.createCLAHE(clipLimit=1.2, tileGridSize=(6, 6)).apply((np.clip(L, 0, 1) * 255).astype(np.uint8)).astype(np.float32) / 255.0
+    lab[..., 0] = (np.clip(0.85 * L + 0.15 * cl, 0, 1) * 255).astype(np.uint8)
     x = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB).astype(np.float32) / 255.0
     g = (x @ _W)[..., None]
     sat = np.abs(x - g).max(2, keepdims=True)
-    x = g + (x - g) * (1 + 0.22 * (1 - np.clip(sat * 2.2, 0, 1)))              # vibrance
-    x = x * np.array([1.015, 1.0, 0.985], np.float32)                           # ấm nhẹ
+    x = g + (x - g) * (1 + 0.08 * (1 - np.clip(sat * 2.2, 0, 1)))              # vibrance
     out = np.clip(x, 0, 1)
     if m is not None:
         bl = cv2.GaussianBlur(out, (0, 0), 1.6)
-        det = (out - bl) * 0.55                                                 # tăng nét chi tiết, chỉ ở chủ thể
+        det = (out - bl) * 0.30                                                 # tăng nét chi tiết, chỉ ở chủ thể
         out = np.clip(out + det * cv2.GaussianBlur(np.clip(m, 0, 1), (0, 0), 3)[..., None], 0, 1)
     return (out * 255).astype(np.uint8)
 
@@ -276,8 +284,8 @@ def lam_mat(img_u8, do=DO_MIN_DA):
         muot = cv2.bilateralFilter(img_u8, int(max(5, bw_ / 25)) | 1, 32, max(6, bw_ / 14)).astype(np.float32)
         a = m * do
         out = out * (1 - a) + muot * a
-        out = 255.0 * np.power(np.clip(out / 255.0, 0, 1), 1 - 0.28 * m * do)      # da sáng hơn, đều màu
-        out = out + m * do * np.array([4, 1, -2], np.float32)                    # ấm nhẹ cho da hồng hào
+        out = 255.0 * np.power(np.clip(out / 255.0, 0, 1), 1 - 0.14 * m * do)      # da sáng hơn, đều màu
+        out = out + m * do * np.array([1.5, 0.5, 0], np.float32)                  # ấm rất nhẹ
         so += 1
     return np.clip(out, 0, 255).astype(np.uint8), so
 
@@ -306,7 +314,7 @@ def lam_dep(data, do_da=DO_MIN_DA):
         w = RONG_RA
         h = int(round(w * im.height / im.width))
         im = im.resize((w, h), Image.LANCZOS)
-    im = im.filter(ImageFilter.UnsharpMask(radius=1.1, percent=45, threshold=3))        # tăng nét ở kích thước cuối
+    im = im.filter(ImageFilter.UnsharpMask(radius=1.0, percent=25, threshold=4))        # tăng nét ở kích thước cuối
     arr, so_mat = lam_mat(np.asarray(im), do_da) if do_da > 0 else (np.asarray(im), 0)
     buf = io.BytesIO()
     Image.fromarray(arr).save(buf, "JPEG", quality=92, subsampling=0)
