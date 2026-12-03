@@ -1,0 +1,38 @@
+name: Thu binh luan
+
+on:
+  workflow_dispatch:
+    inputs:
+      bai_id:
+        description: "ID bài viết cần thử bình luận (dạng 123456789_987654321, hoặc chỉ phần sau dấu gạch dưới)"
+        required: true
+      trang_id:
+        description: "ID trang (để trống = trang đầu tiên trong trang.json)"
+        required: false
+      noi_dung:
+        description: "Nội dung bình luận thử"
+        required: false
+        default: "Bình luận thử hệ thống, sẽ được xóa ngay."
+      xoa_sau:
+        description: "Xóa bình luận thử sau 20 giây"
+        type: boolean
+        default: true
+
+jobs:
+  thu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FB_PAGE_TOKENS: ${{ secrets.FB_PAGE_TOKENS }}
+      BAI_ID: ${{ inputs.bai_id }}
+      TRANG_ID: ${{ inputs.trang_id }}
+      NOI_DUNG: ${{ inputs.noi_dung }}
+      XOA_SAU: ${{ inputs.xoa_sau }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests
+      - name: Thu binh luan
+        run: python thu_binh_luan.py
